@@ -1,4 +1,5 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import UpdateView, DeleteView
@@ -6,6 +7,15 @@ from django.views import View
 from datetime import date
 
 from ..models import Journal
+
+
+def parse_journal_date(year: int, month: int, day: int) -> date:
+    # URLの年月日をdateに変換する。存在しない日付（2/30など）は404にする
+    try:
+        return date(year, month, day)
+    except ValueError:
+        raise Http404("指定された日付は存在しません。")
+
 
 class BaseCreateView(LoginRequiredMixin, View):
     model = None
@@ -23,7 +33,7 @@ class BaseCreateView(LoginRequiredMixin, View):
         return get_object_or_404(
             Journal,
             user=request.user,
-            date=date(year, month, day)
+            date=parse_journal_date(year, month, day)
         )
 
     # --------------------

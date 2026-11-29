@@ -5,6 +5,36 @@ from django.views import View
 from django.views.generic import TemplateView, DetailView
 from journal.models import Journal, Goal, Todo, Schedule, Reflection
 from journal.forms import GoalFormSet, TodoFormSet
+from .base import parse_journal_date
+
+
+def parse_month_query(year_str: str | None, month_str: str | None, today: date) -> tuple[int, int]:
+    # クエリパラメータの年・月を解釈する。解釈できない場合は今日の年月にフォールバックする
+    # 1. 数値に変換する
+    try:
+        year_int = int(year_str)
+        month_int = int(month_str)
+    except (ValueError, TypeError):
+        return (today.year, today.month)
+    # 2. 範囲を確かめる
+    if not (2 <= year_int <= 9998) or not (1 <= month_int <= 12):
+        return (today.year, today.month)
+    return (year_int, month_int)
+
+
+def parse_week_start(week_start_str: str | None, today: date) -> date:
+    # クエリパラメータの週の開始日を解釈する。解釈できない場合は今週の月曜日にフォールバックする
+    this_week_start = today - timedelta(days=today.weekday())
+    if not week_start_str:
+        return this_week_start
+    try:
+        week_start = date.fromisoformat(week_start_str)
+    except ValueError:
+        return this_week_start
+    # 週末（+6日）や前後の週の計算でdateの上限・下限を超えないようにする
+    if not (date.min + timedelta(days=7) <= week_start <= date.max - timedelta(days=13)):
+        return this_week_start
+    return week_start
 
 
 # =========================
@@ -21,8 +51,11 @@ class HomeScreenView(LoginRequiredMixin, TemplateView):
         context["today"] = today
 
         if view_mode == "month":
-            year = int(self.request.GET.get("year", today.year))
-            month = int(self.request.GET.get("month", today.month))
+            year, month = parse_month_query(
+                self.request.GET.get("year"),
+                self.request.GET.get("month"),
+                today,
+            )
 
             import calendar
             cal = calendar.Calendar(firstweekday=6)
@@ -68,11 +101,7 @@ class HomeScreenView(LoginRequiredMixin, TemplateView):
             })
 
         else:  # 週表示
-            week_start_str = self.request.GET.get("week_start")
-            if week_start_str:
-                week_start = date.fromisoformat(week_start_str)
-            else:
-                week_start = today - timedelta(days=today.weekday())
+            week_start = parse_week_start(self.request.GET.get("week_start"), today)
 
             week_end = week_start + timedelta(days=6)
 
@@ -122,7 +151,7 @@ class JournalOverView(LoginRequiredMixin, View):
     def get(self, request, year, month, day):
         journal = Journal.objects.filter(
             user=request.user,
-            date=date(year, month, day)
+            date=parse_journal_date(year, month, day)
         ).first()
 
         # Journalが存在しない or 空なら Init に飛ばす
@@ -155,7 +184,7 @@ class JournalInitView(LoginRequiredMixin, View):
     login_url = 'accounts:login'
 
     def get(self, request, year, month, day):
-        journal_date = date(year, month, day)
+        journal_date = parse_journal_date(year, month, day)
 
         # Journal を取得 or 作成
         journal, _ = Journal.objects.get_or_create(
@@ -187,7 +216,7 @@ class JournalInitView(LoginRequiredMixin, View):
         return render(request, self.template_name, context)
 
     def post(self, request, year, month, day):
-        journal_date = date(year, month, day)
+        journal_date = parse_journal_date(year, month, day)
         journal = get_object_or_404(Journal, user=request.user, date=journal_date)
 
         goal_formset = GoalFormSet(
@@ -253,7 +282,7 @@ class JournalInitView(LoginRequiredMixin, View):
 # =========================
 class JournalDateRouterView(LoginRequiredMixin, View):
     def get(self, request, year, month, day):
-        target_date = date(year, month, day)
+        target_date = parse_journal_date(year, month, day)
         has_journal_content = (
             Goal.objects.filter(journal__date=target_date, journal__user=request.user).exists()
             or Todo.objects.filter(journal__date=target_date, journal__user=request.user).exists()
