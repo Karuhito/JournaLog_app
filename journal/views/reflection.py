@@ -2,11 +2,10 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse
 from django.views import View
 from django.views.generic import CreateView
-from .base import BaseUpdateView
+from .base import BaseUpdateView, parse_journal_date
 from django.shortcuts import render, get_object_or_404, redirect
 from journal.models import Journal, Reflection
 from journal.forms import ReflectionForm
-from datetime import date
 
 class CreateReflectionView(LoginRequiredMixin, CreateView):
     model = Reflection
@@ -14,7 +13,7 @@ class CreateReflectionView(LoginRequiredMixin, CreateView):
     template_name = "journal/create_reflection.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.journal_date = date(
+        self.journal_date = parse_journal_date(
             int(kwargs["year"]),
             int(kwargs["month"]),
             int(kwargs["day"]),
