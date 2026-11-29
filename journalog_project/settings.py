@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 import os
 import dj_database_url
@@ -52,6 +53,7 @@ INSTALLED_APPS = [
     'tailwind',
     'theme',
     'django_browser_reload',
+    'axes',
 ]
 
 MIDDLEWARE = [
@@ -64,6 +66,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # ログイン試行の制限。ロック中のリクエストを止めるため、最後に置く
+    'axes.middleware.AxesMiddleware',
 ]
 
 ROOT_URLCONF = 'journalog_project.urls'
@@ -101,6 +105,25 @@ DATABASES = {
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
 AUTH_USER_MODEL = 'accounts.CustomUser'
+
+AUTHENTICATION_BACKENDS = [
+    # django-axes：ロック中のユーザーの認証を拒否する。必ず先頭に置く
+    'axes.backends.AxesStandaloneBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+# ログイン試行の制限（django-axes）
+# 「同じIPから同じユーザー名へ」5回失敗したら15分ロックする。
+# ユーザー名だけでロックすると、公開しているテスト用アカウントを誰でもロックできてしまうため、IPと組み合わせる。
+# 二重のリストは「ANDの組み合わせ」の意味（["username", "ip_address"] だと「どちらか」になる）。
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+AXES_FAILURE_LIMIT = 5
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+# ログインに成功したら失敗回数をリセットする
+AXES_RESET_ON_SUCCESS = True
+# Renderのプロキシ配下で接続元IPを正しく取得する（accounts/ip.py を参照）
+AXES_CLIENT_IP_CALLABLE = 'accounts.ip.get_client_ip'
+AXES_LOCKOUT_TEMPLATE = 'accounts/lockout.html'
 
 AUTH_PASSWORD_VALIDATORS = [
     {
